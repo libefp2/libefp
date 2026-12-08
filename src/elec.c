@@ -96,65 +96,406 @@ mult_mult_energy(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
 	}
 
     // charge - monopole
-    if (pt_i->if_znuc && pt_j->if_mon)
         energy += ccdamp_j * efp_charge_charge_energy(pt_i->znuc, pt_j->monopole, &dr);
 
     // monopole - charge
-    if (pt_j->if_znuc && pt_i->if_mon)
         energy += ccdamp_i * efp_charge_charge_energy(pt_j->znuc, pt_i->monopole, &dr);
 
     // charge-charge
-    if (pt_i->if_znuc && pt_j->if_znuc)
         energy += efp_charge_charge_energy(pt_i->znuc, pt_j->znuc, &dr);
 
     // monopole - monopole
-    if (pt_i->if_mon && pt_j->if_mon)
 	    energy += ccdamp * efp_charge_charge_energy(pt_i->monopole,
 	            pt_j->monopole, &dr);
 
 	// monopole - dipole
-    if ((pt_i->if_znuc || pt_i->if_mon) && pt_j->if_dip)
 	    energy += efp_charge_dipole_energy(qi, &pt_j->dipole, &dr);
 
 	// dipole - monopole
-    if ((pt_j->if_znuc || pt_j->if_mon) && pt_i->if_dip)
 	    energy -= efp_charge_dipole_energy(qj, &pt_i->dipole, &dr);
 
 	// monopole - quadrupole
-    if ((pt_i->if_znuc || pt_i->if_mon) && pt_j->if_quad)
         energy += efp_charge_quadrupole_energy(qi, pt_j->quadrupole, &dr);
 
 	// quadrupole - monopole
-    if ((pt_j->if_znuc || pt_j->if_mon) && pt_i->if_quad)
     	energy += efp_charge_quadrupole_energy(qj, pt_i->quadrupole, &dr);
 
 	// monopole - octupole
-    if ((pt_i->if_znuc || pt_i->if_mon) && pt_j->if_oct)
         energy += efp_charge_octupole_energy(qi, pt_j->octupole, &dr);
 
 	// octupole - monopole
-    if ((pt_j->if_znuc || pt_j->if_mon) && pt_i->if_oct)
     	energy -= efp_charge_octupole_energy(qj, pt_i->octupole, &dr);
 
 	/* dipole - dipole */
-    if (pt_i->if_dip && pt_j->if_dip)
         energy += efp_dipole_dipole_energy(&pt_i->dipole, &pt_j->dipole, &dr);
 
 	/* dipole - quadrupole */
-    if (pt_i->if_dip && pt_j->if_quad)
     	energy += efp_dipole_quadrupole_energy(&pt_i->dipole, pt_j->quadrupole, &dr);
 
 	/* quadrupole - dipole */
-    if (pt_j->if_dip && pt_i->if_dip)
         energy -= efp_dipole_quadrupole_energy(&pt_j->dipole, pt_i->quadrupole, &dr);
 
 	/* quadrupole - quadrupole */
-    if (pt_i->if_quad && pt_j->if_quad)
         energy += efp_quadrupole_quadrupole_energy(pt_i->quadrupole,
                 pt_j->quadrupole, &dr);
 
 	return energy;
 }
+
+static double
+ch_mult_energy(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
+    size_t pt_i_idx, size_t pt_j_idx, const struct swf *swf)
+{
+	struct frag *fr_i = efp->frags + fr_i_idx;
+	struct frag *fr_j = efp->frags + fr_j_idx;
+	struct multipole_pt *pt_i = fr_i->multipole_pts + pt_i_idx;
+	struct multipole_pt *pt_j = fr_j->multipole_pts + pt_j_idx;
+
+	vec_t dr = {
+		pt_j->x - pt_i->x - swf->cell.x,
+		pt_j->y - pt_i->y - swf->cell.y,
+		pt_j->z - pt_i->z - swf->cell.z
+	};
+
+	double energy = 0.0, ccdamp = 1.0, ccdamp_i = 1.0, ccdamp_j = 1.0;
+	double qi = pt_i->monopole + pt_i->znuc;
+    double qj = pt_j->monopole + pt_j->znuc;
+
+	if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+		double r = vec_len(&dr);
+		//double screen_i = fr_i->screen_params[pt_i_idx];
+		//double screen_j = fr_j->screen_params[pt_j_idx];
+        double screen_i = pt_i->screen2;
+        double screen_j = pt_j->screen2;
+
+		ccdamp = get_screen_damping(r, screen_i, screen_j);
+        ccdamp_j = get_screen_damping(r, screen_j, HUGE_VAL);
+        ccdamp_i = get_screen_damping(r, screen_i, HUGE_VAL);
+	}
+
+    // charge - monopole
+        energy += ccdamp_j * efp_charge_charge_energy(pt_i->znuc, pt_j->monopole, &dr);
+
+    // monopole - charge
+        energy += ccdamp_i * efp_charge_charge_energy(pt_j->znuc, pt_i->monopole, &dr);
+
+    // charge-charge
+        energy += efp_charge_charge_energy(pt_i->znuc, pt_j->znuc, &dr);
+
+    // monopole - monopole
+	    energy += ccdamp * efp_charge_charge_energy(pt_i->monopole,
+	            pt_j->monopole, &dr);
+
+	// monopole - dipole
+	    energy += efp_charge_dipole_energy(qi, &pt_j->dipole, &dr);
+
+	// monopole - quadrupole
+        energy += efp_charge_quadrupole_energy(qi, pt_j->quadrupole, &dr);
+
+	// monopole - octupole
+        energy += efp_charge_octupole_energy(qi, pt_j->octupole, &dr);
+
+	return energy;
+}
+
+static double
+ch_ch_energy(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
+    size_t pt_i_idx, size_t pt_j_idx, const struct swf *swf)
+{
+	struct frag *fr_i = efp->frags + fr_i_idx;
+	struct frag *fr_j = efp->frags + fr_j_idx;
+	struct multipole_pt *pt_i = fr_i->multipole_pts + pt_i_idx;
+	struct multipole_pt *pt_j = fr_j->multipole_pts + pt_j_idx;
+
+	vec_t dr = {
+		pt_j->x - pt_i->x - swf->cell.x,
+		pt_j->y - pt_i->y - swf->cell.y,
+		pt_j->z - pt_i->z - swf->cell.z
+	};
+
+	double energy = 0.0, ccdamp = 1.0, ccdamp_i = 1.0, ccdamp_j = 1.0;
+	double qi = pt_i->monopole + pt_i->znuc;
+    double qj = pt_j->monopole + pt_j->znuc;
+
+	if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+		double r = vec_len(&dr);
+		//double screen_i = fr_i->screen_params[pt_i_idx];
+		//double screen_j = fr_j->screen_params[pt_j_idx];
+        double screen_i = pt_i->screen2;
+        double screen_j = pt_j->screen2;
+
+		ccdamp = get_screen_damping(r, screen_i, screen_j);
+        ccdamp_j = get_screen_damping(r, screen_j, HUGE_VAL);
+        ccdamp_i = get_screen_damping(r, screen_i, HUGE_VAL);
+	}
+
+    // charge - monopole
+        energy += ccdamp_j * efp_charge_charge_energy(pt_i->znuc, pt_j->monopole, &dr);
+
+    // monopole - charge
+        energy += ccdamp_i * efp_charge_charge_energy(pt_j->znuc, pt_i->monopole, &dr);
+
+    // charge-charge
+        energy += efp_charge_charge_energy(pt_i->znuc, pt_j->znuc, &dr);
+
+    // monopole - monopole
+	    energy += ccdamp * efp_charge_charge_energy(pt_i->monopole,
+	            pt_j->monopole, &dr);
+
+	return energy;
+}
+
+static void
+ch_ch_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
+    size_t pt_i_idx, size_t pt_j_idx, const struct swf *swf)
+{
+	struct frag *fr_i = efp->frags + fr_i_idx;
+	struct frag *fr_j = efp->frags + fr_j_idx;
+	struct multipole_pt *pt_i = fr_i->multipole_pts + pt_i_idx;
+	struct multipole_pt *pt_j = fr_j->multipole_pts + pt_j_idx;
+
+	vec_t dr = {
+		pt_j->x - pt_i->x - swf->cell.x,
+		pt_j->y - pt_i->y - swf->cell.y,
+		pt_j->z - pt_i->z - swf->cell.z
+	};
+
+    double qi = pt_i->monopole + pt_i->znuc;
+    double qj = pt_j->monopole + pt_j->znuc;
+
+    vec_t force_, torque_i_, torque_j_;
+	vec_t force = vec_zero, torque_i = vec_zero, torque_j = vec_zero;
+
+    // charge-charge
+        efp_charge_charge_grad(pt_i->znuc, pt_j->znuc, &dr,
+                               &force_, &torque_i_, &torque_j_);
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    
+
+    // monopole - monopole
+    {    efp_charge_charge_grad(pt_i->monopole, pt_j->monopole, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_i = pt_i->screen2;
+            double screen_j = pt_j->screen2;
+            double gdamp = get_screen_damping_grad(r, screen_i, screen_j);
+
+            force_.x *= gdamp;
+            force_.y *= gdamp;
+            force_.z *= gdamp;
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+	// charge-monopole
+    {    efp_charge_charge_grad(pt_i->znuc, pt_j->monopole, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_j = pt_j->screen2;
+            double gdamp_j = get_screen_damping_grad(r, screen_j, HUGE_VAL);
+
+            force_.x *= gdamp_j;
+            force_.y *= gdamp_j;
+            force_.z *= gdamp_j;
+            //printf("MM %d %d %d %d gdamp %lf \n",
+              //     fr_i_idx, fr_j_idx, pt_i_idx, pt_j_idx, gdamp_j);
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+    // monopole-charge
+    {
+        efp_charge_charge_grad(pt_i->monopole, pt_j->znuc, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_i = pt_i->screen2;
+            double gdamp_i = get_screen_damping_grad(r, screen_i, HUGE_VAL);
+
+            force_.x *= gdamp_i;
+            force_.y *= gdamp_i;
+            force_.z *= gdamp_i;
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+	vec_scale(&force, swf->swf);
+	vec_scale(&torque_i, swf->swf);
+	vec_scale(&torque_j, swf->swf);
+
+    if (efp->do_gradient) /* the stress tensor is available only with gradients */
+    	efp_add_thread_stress(efp, &swf->dr, &force);
+
+    // a check for torch special model with elpot on special fragment
+    // gradient is not added to the special fragment in this case
+    // this assumes that we use ml/efp fragment that induces field to other fragments due to its efp nature (multipoles and ind dipoles)
+    // this might need to be changed if ml fragment uses ml-predicted charges instead
+    if (!efp->opts.enable_elpot) {
+        efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        }
+    else if ( efp->opts.special_fragment >= 0) {
+        if ((size_t)efp->opts.special_fragment != fr_i_idx && (size_t)efp->opts.special_fragment != fr_j_idx) {
+            efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+            efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        }
+        else if ((size_t)efp->opts.special_fragment == fr_i_idx) 
+            efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        else if ((size_t)efp->opts.special_fragment == fr_j_idx) 
+            efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        }
+    else
+        printf("\nERROR: special fragment is not defined in elpot model!\n");
+            
+        // if (!efp->opts.enable_elpot || (efp->opts.special_fragment != fr_i_idx && efp->opts.special_fragment != fr_j_idx)) {
+        // efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        // efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        // }
+        // else if (efp->opts.enable_elpot && efp->opts.special_fragment == fr_i_idx)
+        // efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        // else if (efp->opts.enable_elpot && efp->opts.special_fragment == fr_j_idx)
+        // efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+}
+
+static void
+ch_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
+    size_t pt_i_idx, size_t pt_j_idx, const struct swf *swf)
+{
+	struct frag *fr_i = efp->frags + fr_i_idx;
+	struct frag *fr_j = efp->frags + fr_j_idx;
+	struct multipole_pt *pt_i = fr_i->multipole_pts + pt_i_idx;
+	struct multipole_pt *pt_j = fr_j->multipole_pts + pt_j_idx;
+
+	vec_t dr = {
+		pt_j->x - pt_i->x - swf->cell.x,
+		pt_j->y - pt_i->y - swf->cell.y,
+		pt_j->z - pt_i->z - swf->cell.z
+	};
+
+    double qi = pt_i->monopole + pt_i->znuc;
+    double qj = pt_j->monopole + pt_j->znuc;
+
+    vec_t force_, torque_i_, torque_j_;
+	vec_t force = vec_zero, torque_i = vec_zero, torque_j = vec_zero;
+
+    // charge-charge
+        efp_charge_charge_grad(pt_i->znuc, pt_j->znuc, &dr,
+                               &force_, &torque_i_, &torque_j_);
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+
+    // monopole - monopole
+    {
+        efp_charge_charge_grad(pt_i->monopole, pt_j->monopole, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_i = pt_i->screen2;
+            double screen_j = pt_j->screen2;
+            double gdamp = get_screen_damping_grad(r, screen_i, screen_j);
+
+            force_.x *= gdamp;
+            force_.y *= gdamp;
+            force_.z *= gdamp;
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+	// charge-monopole
+    {
+        efp_charge_charge_grad(pt_i->znuc, pt_j->monopole, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_j = pt_j->screen2;
+            double gdamp_j = get_screen_damping_grad(r, screen_j, HUGE_VAL);
+
+            force_.x *= gdamp_j;
+            force_.y *= gdamp_j;
+            force_.z *= gdamp_j;
+            //printf("MM %d %d %d %d gdamp %lf \n",
+              //     fr_i_idx, fr_j_idx, pt_i_idx, pt_j_idx, gdamp_j);
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+    // monopole-charge
+    {
+        efp_charge_charge_grad(pt_i->monopole, pt_j->znuc, &dr,
+                               &force_, &torque_i_, &torque_j_);
+
+        if (efp->opts.elec_damp == EFP_ELEC_DAMP_SCREEN) {
+            double r = vec_len(&dr);
+            double screen_i = pt_i->screen2;
+            double gdamp_i = get_screen_damping_grad(r, screen_i, HUGE_VAL);
+
+            force_.x *= gdamp_i;
+            force_.y *= gdamp_i;
+            force_.z *= gdamp_i;
+        }
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+    }
+
+    // monopole - dipole
+        efp_charge_dipole_grad(qi, &pt_j->dipole, &dr,
+                               &force_, &torque_i_, &torque_j_);
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+
+	// monopole - quadrupole
+        efp_charge_quadrupole_grad(qi, pt_j->quadrupole, &dr,
+                                   &force_, &torque_i_, &torque_j_);
+        vec_negate(&torque_j_);
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+
+	// monopole - octupole
+        efp_charge_octupole_grad(qi, pt_j->octupole, &dr,
+                                 &force_, &torque_i_, &torque_j_);
+        add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
+
+	vec_scale(&force, swf->swf);
+	vec_scale(&torque_i, swf->swf);
+	vec_scale(&torque_j, swf->swf);
+
+    if (efp->do_gradient) /* the stress tensor is available only with gradients */
+    	efp_add_thread_stress(efp, &swf->dr, &force);
+
+    // a check for torch special model with elpot on special fragment
+    // gradient is not added to the special fragment in this case
+    // this assumes that we use ml/efp fragment that induces field to other fragments due to its efp nature (multipoles and ind dipoles)
+    // this might need to be changed if ml fragment uses ml-predicted charges instead
+    if (!efp->opts.enable_elpot) {
+        efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        }
+    else if ( efp->opts.special_fragment >= 0) {
+        if ((size_t)efp->opts.special_fragment != fr_i_idx && (size_t)efp->opts.special_fragment != fr_j_idx) {
+            efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+            efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        }
+        else if ((size_t)efp->opts.special_fragment == fr_i_idx) 
+            efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        else if ((size_t)efp->opts.special_fragment == fr_j_idx) 
+            efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        }
+    else
+        printf("\nERROR: special fragment is not defined in elpot model!\n");
+            
+        // if (!efp->opts.enable_elpot || (efp->opts.special_fragment != fr_i_idx && efp->opts.special_fragment != fr_j_idx)) {
+        // efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+        // efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        // }
+        // else if (efp->opts.enable_elpot && efp->opts.special_fragment == fr_i_idx)
+        // efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x), &force, &torque_j);
+        // else if (efp->opts.enable_elpot && efp->opts.special_fragment == fr_j_idx)
+        // efp_add_force(efp->grad + fr_i_idx, CVEC(fr_i->x), CVEC(pt_i->x), &force, &torque_i);
+}
+
 
 static void
 mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
@@ -174,21 +515,16 @@ mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
     double qi = pt_i->monopole + pt_i->znuc;
     double qj = pt_j->monopole + pt_j->znuc;
 
-    bool if_qi = pt_i->if_mon || pt_i->if_znuc;
-    bool if_qj = pt_j->if_mon || pt_j->if_znuc;
-
     vec_t force_, torque_i_, torque_j_;
 	vec_t force = vec_zero, torque_i = vec_zero, torque_j = vec_zero;
 
     // charge-charge
-    if (pt_i->if_znuc && pt_j->if_znuc) {
         efp_charge_charge_grad(pt_i->znuc, pt_j->znuc, &dr,
                                &force_, &torque_i_, &torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
     // monopole - monopole
-    if (pt_i->if_mon && pt_j->if_mon) {
+    {
         efp_charge_charge_grad(pt_i->monopole, pt_j->monopole, &dr,
                                &force_, &torque_i_, &torque_j_);
 
@@ -206,7 +542,7 @@ mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
     }
 
 	// charge-monopole
-    if (pt_i->if_znuc && pt_j->if_mon) {
+    {
         efp_charge_charge_grad(pt_i->znuc, pt_j->monopole, &dr,
                                &force_, &torque_i_, &torque_j_);
 
@@ -225,7 +561,7 @@ mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
     }
 
     // monopole-charge
-    if (pt_j->if_znuc && pt_i->if_mon) {
+    {
         efp_charge_charge_grad(pt_i->monopole, pt_j->znuc, &dr,
                                &force_, &torque_i_, &torque_j_);
 
@@ -242,86 +578,67 @@ mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
     }
 
     // monopole - dipole
-    if (if_qi && pt_j->if_dip) {
-        efp_charge_dipole_grad(qi, &pt_j->dipole, &dr,
+         efp_charge_dipole_grad(qi, &pt_j->dipole, &dr,
                                &force_, &torque_i_, &torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
-
+ 
 	// dipole - monopole
-    if (if_qj && pt_i->if_dip) {
         efp_charge_dipole_grad(qj, &pt_i->dipole, &dr,
                                &force_, &torque_j_, &torque_i_);
         vec_negate(&force_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
-
+ 
 	// monopole - quadrupole
-    if (if_qi && pt_j->if_quad) {
-        efp_charge_quadrupole_grad(qi, pt_j->quadrupole, &dr,
+       efp_charge_quadrupole_grad(qi, pt_j->quadrupole, &dr,
                                    &force_, &torque_i_, &torque_j_);
         vec_negate(&torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	// quadrupole - monopole
-    if (if_qj && pt_i->if_quad) {
         efp_charge_quadrupole_grad(qj, pt_i->quadrupole, &dr,
                                    &force_, &torque_j_, &torque_i_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	// monopole - octupole
-    if (if_qi && pt_j->if_oct) {
         efp_charge_octupole_grad(qi, pt_j->octupole, &dr,
                                  &force_, &torque_i_, &torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	// octupole - monopole
-    if (if_qj && pt_i->if_oct) {
         efp_charge_octupole_grad(qj, pt_i->octupole, &dr,
                                  &force_, &torque_j_, &torque_i_);
         vec_negate(&force_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	/* dipole - dipole */
-    if (pt_i->if_dip && pt_j->if_dip) {
         efp_dipole_dipole_grad(&pt_i->dipole, &pt_j->dipole, &dr,
                                &force_, &torque_i_, &torque_j_);
         vec_negate(&torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	/* dipole - quadrupole */
-    if (pt_i->if_dip && pt_j->if_quad) {
         efp_dipole_quadrupole_grad(&pt_i->dipole, pt_j->quadrupole, &dr,
                                    &force_, &torque_i_, &torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	/* quadrupole - dipole */
-    if (pt_j->if_dip && pt_i->if_quad) {
         efp_dipole_quadrupole_grad(&pt_j->dipole, pt_i->quadrupole, &dr,
                                    &force_, &torque_j_, &torque_i_);
         vec_negate(&force_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	/* quadrupole - quadrupole */
-    if (pt_i->if_quad && pt_j->if_quad) {
         efp_quadrupole_quadrupole_grad(pt_i->quadrupole, pt_j->quadrupole,
                                        &dr, &force_, &torque_i_, &torque_j_);
         vec_negate(&torque_j_);
         add_3(&force, &force_, &torque_i, &torque_i_, &torque_j, &torque_j_);
-    }
 
 	vec_scale(&force, swf->swf);
 	vec_scale(&torque_i, swf->swf);
 	vec_scale(&torque_j, swf->swf);
 
-    efp_add_stress(&swf->dr, &force, &efp->stress);
+    if (efp->do_gradient) /* the stress tensor is available only with gradients */
+    	efp_add_thread_stress(efp, &swf->dr, &force);
 
     // a check for torch special model with elpot on special fragment
     // gradient is not added to the special fragment in this case
@@ -357,6 +674,21 @@ mult_mult_grad(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
 double
 efp_frag_frag_elec(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx)
 {
+	return efp_frag_frag_elec_range(efp, fr_i_idx, fr_j_idx, 0,
+	    efp->frags[fr_i_idx].n_multipole_pts);
+}
+
+/*
+ * Electrostatic interaction of the multipole points [ii_from, ii_to) of
+ * fragment i with all points of fragment j (energy, gradient and the
+ * switching-function force of this part). The pair energy is the sum over
+ * the point ranges, so the points of a very large fragment can be split
+ * among threads (see compute_two_body_range in efp.c).
+ */
+double
+efp_frag_frag_elec_range(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
+    size_t ii_from, size_t ii_to)
+{
 	struct frag *fr_i = efp->frags + fr_i_idx;
 	struct frag *fr_j = efp->frags + fr_j_idx;
 	struct swf swf = efp_make_swf(efp, fr_i, fr_j, 0);
@@ -367,14 +699,50 @@ efp_frag_frag_elec(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx)
         return 0.0;
     }
     else {
+        if (fr_i->if_mm_frag && fr_j->if_mm_frag) {
+            /* charges - charges */
+            for (size_t ii = ii_from; ii < ii_to; ii++) {
+                for (size_t jj = 0; jj < fr_j->n_multipole_pts; jj++) {
+                    energy += ch_ch_energy(efp, fr_i_idx, fr_j_idx,
+                                            ii, jj, &swf);
+                    if (efp->do_gradient) 
+                        ch_ch_grad(efp, fr_i_idx, fr_j_idx, ii, jj, &swf);
+                }
+            }
+        }
+        else if (fr_i->if_mm_frag) {
+        /* charges - higher-order */
+            for (size_t ii = ii_from; ii < ii_to; ii++) {
+                for (size_t jj = 0; jj < fr_j->n_multipole_pts; jj++) {
+                    energy += ch_mult_energy(efp, fr_i_idx, fr_j_idx,
+                                            ii, jj, &swf);
+                    if (efp->do_gradient) 
+                        ch_mult_grad(efp, fr_i_idx, fr_j_idx,   ii, jj, &swf);
+                }
+            }
+        }
+        else if (fr_j->if_mm_frag) {
+            /* charges - higher-order */
+            for (size_t ii = ii_from; ii < ii_to; ii++) {
+                for (size_t jj = 0; jj < fr_j->n_multipole_pts; jj++) {
+                    // careful: flipping order of fragments 
+                    energy += ch_mult_energy(efp, fr_j_idx, fr_i_idx,
+                                            jj, ii, &swf);
+                    if (efp->do_gradient) 
+                        ch_mult_grad(efp, fr_j_idx, fr_i_idx,  jj, ii, &swf);
+                }
+            }
+        }
+        else {
         /* mult points - mult points */
-        for (size_t ii = 0; ii < fr_i->n_multipole_pts; ii++) {
-            for (size_t jj = 0; jj < fr_j->n_multipole_pts; jj++) {
-                energy += mult_mult_energy(efp, fr_i_idx, fr_j_idx,
-                                           ii, jj, &swf);
-                if (efp->do_gradient) {
-                    mult_mult_grad(efp, fr_i_idx, fr_j_idx,
-                                   ii, jj, &swf);
+            for (size_t ii = ii_from; ii < ii_to; ii++) {
+                for (size_t jj = 0; jj < fr_j->n_multipole_pts; jj++) {
+                    energy += mult_mult_energy(efp, fr_i_idx, fr_j_idx,
+                                            ii, jj, &swf);
+                    if (efp->do_gradient) {
+                        mult_mult_grad(efp, fr_i_idx, fr_j_idx,
+                                    ii, jj, &swf);
+                    }
                 }
             }
         }
@@ -385,7 +753,8 @@ efp_frag_frag_elec(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx)
                 swf.dswf.z * energy
         };
 
-        efp_add_stress(&swf.dr, &force, &efp->stress);
+        if (efp->do_gradient) /* the stress tensor is available only with gradients */
+        	efp_add_thread_stress(efp, &swf.dr, &force);
 
         // a check for torch special model with elpot on special fragment
         // gradient is not added to the special fragment in this case
@@ -515,45 +884,23 @@ efp_update_elec(struct frag *frag)
 
 void efp_update_elec_special(struct frag *frag)
 {
-    size_t natom = frag->n_atoms;
-
     for (size_t i = 0; i < frag->n_multipole_pts; i++) {
         const struct multipole_pt *in = frag->lib->multipole_pts + i;
         struct multipole_pt *out = frag->multipole_pts + i;
 
-        /* copy atom coordinates into multipole points */
-        if (i < natom) {
-            out->x = frag->atoms[i].x;
-            out->y = frag->atoms[i].y;
-            out->z = frag->atoms[i].z;
+        /* atoms and bond mid-points follow the atom positions (atom_idx is set
+         * when the fragment is loaded, see assign_multipole_atoms() in parse.c);
+         * other points move with the fragment frame */
+        if (in->atom_idx[0] >= 0 && in->atom_idx[1] >= 0) {
+            const struct efp_atom *a = frag->atoms + in->atom_idx[0];
+            const struct efp_atom *b = frag->atoms + in->atom_idx[1];
+
+            out->x = 0.5 * (a->x + b->x);
+            out->y = 0.5 * (a->y + b->y);
+            out->z = 0.5 * (a->z + b->z);
         }
-        /* recomputing positions of mid-points using atom positions */
-        else {
-            if (out->label[0] == 'B' && out->label[1] == 'O') {
-                int length = strlen(out->label) - 2;
-                // printf(" Analyzing label %s, length is %d\n", out->label, length);
-                size_t m1, m2;
-                if (length == 2) {
-                    m1 = out->label[2] - 48;  // converting to char to size_t 1-digit number
-                    m2 = out->label[3] - 48;
-                }
-                else if (length == 3) {
-                    m1 = (out->label[2] - 48)*10 + out->label[3] - 48;  // converting to char to size_t 2-digit number
-                    m2 = out->label[4] - 48;
-                }
-                else if (length == 4) {
-                    m1 = (out->label[2] - 48)*10 + out->label[3] - 48;  // converting to char to size_t 2-digit number
-                    m2 = (out->label[4] - 48)*10 + out->label[5] - 48;
-                }
-                else printf("WARNING! Reading BO point %s but do not know what to do with it!\n", out->label);
-                if (m1 > natom || m2 > natom) 
-                     printf("WARNING! Reading BO point %s; bad atom numbers %zu and %zu\n", out->label, m1, m2);
-                // printf("m1, m2 are %zu  %zu\n", m1, m2);
-                out->x = (frag->atoms[m1-1].x + frag->atoms[m2-1].x)/2;
-                out->y = (frag->atoms[m1-1].y + frag->atoms[m2-1].y)/2;
-                out->z = (frag->atoms[m1-1].z + frag->atoms[m2-1].z)/2;
-            }
-        }
+        else
+            efp_move_pt(CVEC(frag->x), &frag->rotmat, CVEC(in->x), VEC(out->x));
 
         /* rotate dipole */
         if (out->if_dip)
@@ -806,7 +1153,8 @@ qq_energy(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
                       &force, &vec_zero);
         efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x),
                       &force, &vec_zero);
-        efp_add_stress(&swf->dr, &force, &efp->stress);
+        if (efp->do_gradient) /* the stress tensor is available only with gradients */
+        	efp_add_thread_stress(efp, &swf->dr, &force);
 
         // adding forces to atoms as well - clean this place later
         vec_t force2 = {
@@ -942,7 +1290,8 @@ lj_energy(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx,
                       &force, &vec_zero);
         efp_sub_force(efp->grad + fr_j_idx, CVEC(fr_j->x), CVEC(pt_j->x),
                       &force, &vec_zero);
-        efp_add_stress(&swf->dr, &force, &efp->stress);
+        if (efp->do_gradient) /* the stress tensor is available only with gradients */
+        	efp_add_thread_stress(efp, &swf->dr, &force);
     }
     double energy_thresh = 0.1;
     if (efp->opts.print > 0) {
@@ -983,7 +1332,8 @@ efp_frag_frag_qq(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx)
                     swf.dswf.z * energy
             };
 
-            efp_add_stress(&swf.dr, &force, &efp->stress);
+            if (efp->do_gradient) /* the stress tensor is available only with gradients */
+            	efp_add_thread_stress(efp, &swf.dr, &force);
 
             // a check for torch special model with elpot on special fragment
             // gradient is not added to the special fragment in this case
@@ -1039,7 +1389,8 @@ efp_frag_frag_lj(struct efp *efp, size_t fr_i_idx, size_t fr_j_idx)
 
             six_atomic_add_xyz(efp->grad + fr_i_idx, &force);
             six_atomic_sub_xyz(efp->grad + fr_j_idx, &force);
-            efp_add_stress(&swf.dr, &force, &efp->stress);
+            if (efp->do_gradient) /* the stress tensor is available only with gradients */
+            	efp_add_thread_stress(efp, &swf.dr, &force);
         }
         return energy * swf.swf;
     }

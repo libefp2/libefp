@@ -41,7 +41,7 @@ extern "C" {
 #endif
 
 /** Version string. */
-#define LIBEFP_VERSION_STRING "2.0.0"
+#define LIBEFP_VERSION_STRING "3.0.0"
 
 /** Result of an operation. */
 enum efp_result {
@@ -196,6 +196,17 @@ struct efp_opts {
     /** Index of ligand for enable_pairwise.
      * default = 0 (ie the first fragment); -1 defines the ligand to be a QM region. */
     int ligand;
+    /** With enable_pairwise: compute the two-body terms (electrostatics,
+     * dispersion, exchange repulsion, charge penetration) only for the
+     * fragment pairs with the ligand. Polarization is computed for the whole
+     * system as usual. The total energy is then not the energy of the system,
+     * and gradients are not available. */
+    int pairwise_ligand_only;
+    /** Cutoff distance for the pairs with the ligand (fragment #ligand >= 0):
+     * two-body terms and the polarization fields between the ligand and the
+     * other fragments. All other pairs use swf_cutoff. Used with
+     * enable_cutoff; 0 means swf_cutoff. */
+    double ligand_cutoff;
     /** Index of a special (QM or ML) fragment */
     int special_fragment;
     /** Is 1 for periodic symmetric system (ctystal lattice). Default is 0 */
@@ -1597,7 +1608,7 @@ enum efp_result efp_get_pairwise_energy(struct efp *efp,
  * \param[in] total energy and energy components of each ligand-fragment pair
  *
  */
-//enum efp_result efp_set_pairwise_energy(struct efp *efp, struct efp_energy *pair_energies);
+enum efp_result efp_set_pairwise_energy(struct efp *efp, struct efp_energy *pair_energies);
 
 /**
  * Prepares information for computing symmetric crystals. Sets the symmetry list, nsymm_frag AND skiplist
