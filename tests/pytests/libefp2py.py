@@ -18,6 +18,8 @@ def read_libefp_input(libefp_inp) :
     with open(libefp_inp,'r') as f:
         #print(f'Will work with {libefp_inp} file')
         lines = f.readlines()
+    # drop '#' comments but keep line positions (parsing below matches keywords by substring)
+    lines = [l.split('#', 1)[0].rstrip() + '\n' if '#' in l else l for l in lines]
 
     line_counter = 0
     for line in lines:
@@ -83,7 +85,7 @@ def read_libefp_input(libefp_inp) :
         ##### fragments
         if "fragment" in line and 'special_fragment' not in line:   # read fragment name
             sline = line.rsplit()
-            frag_name = sline[1]
+            frag_name = sline[1].lower()  # efpmd lowercases fragment names
             frag_coord = []
             if coord_type == 'atoms' or coord_type == 'points':
                 for k in range(line_counter+1, len(lines)):
