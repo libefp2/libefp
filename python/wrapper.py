@@ -2073,6 +2073,60 @@ def old_to_dict(efpobj):
     return pysys
 
 
+# SG
+def get_elec_potential(efpobj, ifr, xyz):
+    """Gets the electrostatic potential at a point, from fragment `ifr`.
+
+    Parameters
+    ----------
+    ifr : int
+        Index (0-indexed) of the fragment.
+    xyz : list of float
+        Coordinates ``[x, y, z]`` of the point, in Bohr.
+
+    Returns
+    -------
+    float
+        Electrostatic potential in atomic units.
+
+    """
+    nfrag = efpobj.get_frag_count()
+    if not (0 <= ifr < nfrag):
+        raise PyEFPSyntaxError('Fragment index {} out of range for {} fragments'.format(ifr, nfrag))
+    if len(xyz) != 3:
+        raise PyEFPSyntaxError('xyz must have 3 elements, got {}'.format(len(xyz)))
+    (res, elpot) = efpobj._efp_get_elec_potential(ifr, xyz)
+    _result_to_error(res)
+
+    return elpot
+
+
+def get_frag_atomic_gradient(efpobj, ifr):
+    """Gets the computed EFP energy gradient on the atoms of fragment `ifr`.
+
+    Distributes the fragment COM force and torque over its atoms. Call after
+    a gradient computation.
+
+    Parameters
+    ----------
+    ifr : int
+        Index (0-indexed) of the fragment.
+
+    Returns
+    -------
+    list
+        ``3 n_atoms`` (flat) array of x, y, z gradient components per atom.
+
+    """
+    nfrag = efpobj.get_frag_count()
+    if not (0 <= ifr < nfrag):
+        raise PyEFPSyntaxError('Fragment index {} out of range for {} fragments'.format(ifr, nfrag))
+    (res, grad) = efpobj._efp_get_frag_atomic_gradient(ifr)
+    _result_to_error(res)
+
+    return grad
+
+
 # only wrapped to throw Py exceptions
 core.efp.prepare = prepare
 core.efp.compute = compute
@@ -2106,6 +2160,8 @@ core.efp.set_point_charge_values = set_point_charge_values
 core.efp.get_point_charge_count = get_point_charge_count
 core.efp.get_point_charge_coordinates = get_point_charge_coordinates
 core.efp.get_point_charge_values = get_point_charge_values
+core.efp.get_elec_potential = get_elec_potential
+core.efp.get_frag_atomic_gradient = get_frag_atomic_gradient
 core.efp.get_multipole_count = get_multipole_count
 core.efp.get_multipole_coordinates = get_multipole_coordinates
 core.efp.get_multipole_values = get_multipole_values
