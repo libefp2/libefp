@@ -19,7 +19,7 @@ import functools
 from pathlib import Path
 from typing import Dict
 
-#import qcelemental as qcel
+import qcelemental as qcel
 
 from . import core
 from .exceptions import Fatal, NoMemory, FileNotFound, EFPSyntaxError, UnknownFragment, PolNotConverged, PyEFPSyntaxError
