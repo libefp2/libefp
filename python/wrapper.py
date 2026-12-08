@@ -19,7 +19,7 @@ import functools
 from pathlib import Path
 from typing import Dict
 
-import qcelemental as qcel
+#import qcelemental as qcel
 
 from . import core
 from .exceptions import Fatal, NoMemory, FileNotFound, EFPSyntaxError, UnknownFragment, PolNotConverged, PyEFPSyntaxError
@@ -81,6 +81,36 @@ def prepare(efpobj):
 
     """
     res = efpobj._efp_prepare()
+    _result_to_error(res)
+    efpobj._prepared = True
+
+
+def skip_fragments(efpobj, i, j, skip=True):
+    """Skip (or re-enable) the interactions between fragments `i` and `j`.
+
+    The flag is symmetric (i,j and j,i are both set). It is read by the pair
+    loops in compute() *and* by several polarization loops, so skipping a pair
+    changes the polarization as well as the pairwise energy terms. Must be called
+    after prepare(); prepare() starts from no skipped pairs, so set skips after it.
+
+    Parameters
+    ----------
+    i, j : int
+        Indices (0-indexed) of the two fragments.
+    skip : bool, optional
+        True (default) to skip the i-j interactions, False to restore them.
+
+    Returns
+    -------
+    None
+
+    """
+    if not getattr(efpobj, '_prepared', False):
+        raise PyEFPSyntaxError('skip_fragments requires prepare() to be called first')
+    nfrag = efpobj.get_frag_count()
+    if not (0 <= i < nfrag and 0 <= j < nfrag):
+        raise PyEFPSyntaxError('Fragment indices ({}, {}) out of range for {} fragments'.format(i, j, nfrag))
+    res = efpobj._efp_skip_fragments(i, j, bool(skip))
     _result_to_error(res)
 
 
@@ -918,22 +948,64 @@ def get_frag_count(efpobj):
 
     return nfrag
 
+# Satarupa's changes for extracting fragment COM coordinates and euler angles
 
-def get_multipole_count(efpobj):
-    """Gets the number of multipoles in `efpobj` computation.
+def get_coordinates(efpobj):
+    """Gets the coordinates of `efpobj` fragments.
 
     Returns
     -------
-    int
-        Total number of multipoles from electrostatics calculation.
+    list
+        ``6 n_frag`` (flat) array of fragment coordinates including COM x, y, z
+        and Euler angles alpha, beta, gamma.
 
     """
-    (res, nmult) = efpobj._efp_get_multipole_count()
+    nfrag = efpobj.get_frag_count()
+    (res, xyzabc) = efpobj._efp_get_coordinates(nfrag)
     _result_to_error(res)
 
-    return nmult
+    return xyzabc
 
+def get_frag_coordinates_summary(efpobj):
 
+    """Gets the coordinates of `efpobj` fragments and prints them in a human-readable format.
+
+    Returns
+    -------
+    list
+        ``6 n_frag`` (flat) array of fragment coordinates including COM x, y, z
+        and Euler angles alpha, beta, gamma.
+
+    """
+    xyzabc = efpobj.get_coordinates()
+    nfrag = efpobj.get_frag_count()
+
+    xyzabc6 = list(map(list, zip(*[iter(xyzabc)] * 6)))
+
+    text = '\n  ==>  EFP Fragment COM Coordinates and Euler Angles  <==\n\n'
+    for fr in range(nfrag):
+        text += '{:6d}   {:14.8f} {:14.8f} {:14.8f}   {:10.4f} {:10.4f} {:10.4f}\n'.format(
+            fr, *xyzabc6[fr][:3], *xyzabc6[fr][3:])
+    print(text)
+
+    return xyzabc
+
+# #
+def get_multipole_count(efpobj):
+      """Gets the number of multipoles in `efpobj` computation.
+ 
+      Returns
+      -------
+      int
+          Total number of multipoles from electrostatics calculation.
+ 
+      """
+      (res, nmult) = efpobj._efp_get_multipole_count()
+      _result_to_error(res)
+ 
+      return nmult
+# 
+#
 def get_multipole_coordinates(efpobj, verbose=1):
     """Gets the coordinates of `efpobj` electrostatics multipoles.
 
@@ -970,57 +1042,57 @@ def get_multipole_coordinates(efpobj, verbose=1):
         print(text)
 
     return xyz
-
-
+#
+#
 def get_multipole_values(efpobj, verbose=1):
     """Gets the computed per-point multipoles of `efpobj`.
 
-    Parameters
-    ----------
-    verbose : int, optional
-        Whether to print out the multipole arrays. 0: no printing. 1:
-        print charges and dipoles. ``2``: additionally print quadrupoles
-        and octupoles.
-
-    Returns
-    -------
-    list
-        ``20 n_mult`` (flat) array of per-point multipole values including
-        charges + dipoles + quadrupoles + octupoles.
-        Dipoles stored as     x, y, z.
-        Quadrupoles stored as xx, yy, zz, xy, xz, yz.
-        Octupoles stored as   xxx, yyy, zzz, xxy, xxz, xyy, yyz, xzz, yzz, xyz.
-
-    Examples
-    --------
-    >>> # Use with NumPy
-    >>> n_mult = efpobj.get_multipole_count()
-    >>> val_mult = np.asarray(efpobj.get_multipole_values()).reshape(n_mult, 20)
-
-    """
-    nmult = efpobj.get_multipole_count()
-    (res, mult) = efpobj._efp_get_multipole_values(nmult)
-    _result_to_error(res)
-
-    if verbose >= 1:
-        mult20 = list(map(list, zip(*[iter(mult)] * 20)))
-
-        text = '\n  ==>  EFP Multipoles: Charge & Dipole  <==\n\n'
-        for mu in range(nmult):
-            text += '{:6d}   {:14.8f}   {:14.8f} {:14.8f} {:14.8f}\n'.format(mu, *mult20[mu][:4])
-
-        if verbose >= 2:
-            text += '\n  ==>  EFP Multipoles: Quadrupole  <==\n\n'
-            for mu in range(nmult):
-                text += '{:6d}   {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f}\n'.format(mu, *mult20[mu][4:10])
-            text += '\n  ==>  EFP Multipoles: Octupole  <==\n\n'
-            for mu in range(nmult):
-                text += '{:6d}   {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f}\n'.format(
-                    mu, *mult20[mu][10:])
-        print(text)
-
-    return mult
-
+#     Parameters
+#     ----------
+#     verbose : int, optional
+#         Whether to print out the multipole arrays. 0: no printing. 1:
+#         print charges and dipoles. ``2``: additionally print quadrupoles
+#         and octupoles.
+#
+#     Returns
+#     -------
+#     list
+#         ``20 n_mult`` (flat) array of per-point multipole values including
+#         charges + dipoles + quadrupoles + octupoles.
+#         Dipoles stored as     x, y, z.
+#         Quadrupoles stored as xx, yy, zz, xy, xz, yz.
+#         Octupoles stored as   xxx, yyy, zzz, xxy, xxz, xyy, yyz, xzz, yzz, xyz.
+#
+#     Examples
+#     --------
+#     >>> # Use with NumPy
+#     >>> n_mult = efpobj.get_multipole_count()
+#     >>> val_mult = np.asarray(efpobj.get_multipole_values()).reshape(n_mult, 20)
+#
+#     """
+#     nmult = efpobj.get_multipole_count()
+#     (res, mult) = efpobj._efp_get_multipole_values(nmult)
+#     _result_to_error(res)
+#
+#     if verbose >= 1:
+#         mult20 = list(map(list, zip(*[iter(mult)] * 20)))
+#
+#         text = '\n  ==>  EFP Multipoles: Charge & Dipole  <==\n\n'
+#         for mu in range(nmult):
+#             text += '{:6d}   {:14.8f}   {:14.8f} {:14.8f} {:14.8f}\n'.format(mu, *mult20[mu][:4])
+#
+#         if verbose >= 2:
+#             text += '\n  ==>  EFP Multipoles: Quadrupole  <==\n\n'
+#             for mu in range(nmult):
+#                 text += '{:6d}   {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f}\n'.format(mu, *mult20[mu][4:10])
+#             text += '\n  ==>  EFP Multipoles: Octupole  <==\n\n'
+#             for mu in range(nmult):
+#                 text += '{:6d}   {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f} {:12.6f}\n'.format(
+#                     mu, *mult20[mu][10:])
+#         print(text)
+#
+#     return mult
+#
 
 def get_induced_dipole_count(efpobj):
     """Gets the number of polarization induced dipoles in `efpobj` computation.
@@ -1298,6 +1370,106 @@ def gradient_summary(efpobj):
     text += '\n'
     return text
 
+#calculating gradient on all atoms
+
+"""def get_atomic_gradient(efpobj):
+    
+    #efpobj.compute(do_gradient=True)
+
+    all_atoms = efpobj.get_atoms()
+    total_atoms = len(all_atoms['full_atoms'])
+    
+    # DEBUG: Print atom counts
+    #print("Python sees total_atoms =", total_atoms)
+    #print("Expected gradient length =", total_atoms * 3)
+
+    (res, gradient) = efpobj._efp_get_atomic_gradient(total_atoms)
+
+    # DEBUG: Check what C side actually returned
+    #print("C returned gradient length =", len(gradient))
+    #print("Gradient has NaN:", np.isnan(gradient).any())
+    
+    # CRITICAL: Print the ACTUAL C return code
+    print(f"C function returned res={res} (should be 0 for EFP_RESULT_OK)")
+    
+    if res != 0:
+        print("*** EFP ATOMIC GRADIENT FAILED at C level! ***")
+        return None
+
+    _result_to_error(res)
+    
+    return gradient
+"""
+
+def get_atomic_gradient(efpobj):
+    
+    print("Hello world")
+    all_atoms = efpobj.get_atoms()
+    total_atoms = len(all_atoms['full_atoms'])
+    
+    print(f"Requesting atomic gradients for {total_atoms} atoms")
+    
+    # NEW BINDING: Returns (res, py::list) like fragment gradient
+    res, grad_list = efpobj._efp_get_atomic_gradient(total_atoms)
+    
+    # CRITICAL: Check C return code (MUST be 0)
+    print(f"C function returned res={res} (should be 0)")
+    
+    if res != 0:
+        print("*** EFP ATOMIC GRADIENT FAILED at C level! ***")
+        return None
+    
+    # Convert py::list → numpy array (EXACTLY like fragment gradient)
+    gradient = np.array(grad_list)
+    
+    # Verify shape
+    expected_len = total_atoms * 3
+    if len(gradient) != expected_len:
+        print(f"*** SHAPE MISMATCH: expected {expected_len}, got {len(gradient)} ***")
+        return None
+    
+    print(f"Gradient shape OK: {gradient.shape}")
+    print(f"Has NaN: {np.isnan(gradient).any()}")
+    
+    _result_to_error(res)  # Keep existing error handling
+    return gradient
+
+def atomic_gradient_summary(efpobj):
+    
+    print("Inside summary code")
+    gradient = efpobj.get_atomic_gradient()
+    
+    at_grad = gradient.reshape(-1,3)
+    print(at_grad) 
+    text = "\n ==>  EFP Atomic Gradient <==\n\n"
+    
+    for fr in at_grad:
+        text += '{:14.8f} {:14.8f} {:14.8f}\n'.format(*fr)
+        
+        
+    text += '\n'
+    return text
+
+def get_stress_tensor(efpobj):
+    
+    (res, stress) = efpobj._efp_get_stress_tensor()
+    
+    _result_to_error(res)
+    
+    return stress
+
+def stress_tensor_summary(efpobj):
+    
+    stress = efpobj.get_stress_tensor()
+    
+    text = "\n ==> EFP Stress Tensor <== \n\n"
+    
+    for i in range(3):
+        for j in range(3):
+            text += f"{stress[i, j]:14.8f} "
+        text += "\n"
+        
+    return text
 
 def energy_summary(efpobj, label='libefp', scfefp=None):
     """Forms summary of EFP and SCFEFP energy components from `efpobj`.
@@ -1911,8 +2083,12 @@ core.efp.add_fragment = add_fragment
 core.efp.get_opts = get_opts
 core.efp.set_opts = set_opts
 core.efp.get_frag_count = get_frag_count
+core.efp.skip_fragments = skip_fragments
+core.efp.get_coordinates = get_coordinates
 core.efp.get_energy = get_energy
 core.efp.get_gradient = get_gradient
+core.efp.get_atomic_gradient = get_atomic_gradient
+core.efp.get_stress_tensor = get_stress_tensor
 core.efp.get_pairwise_energy = get_pairwise_energy
 #core.efp.set_pairwise_energy = set_pairwise_energy
 core.efp.print_pairwise_energies = print_pairwise_energies
@@ -1946,8 +2122,10 @@ core.efp.get_frag_xyzabc = get_frag_xyzabc
 core.efp.get_frag_atoms = get_frag_atoms
 core.efp.get_atoms = get_atoms
 core.efp.geometry_summary = geometry_summary
+core.efp.get_frag_coordinates_summary = get_frag_coordinates_summary
 core.efp.gradient_summary = gradient_summary
-
+core.efp.atomic_gradient_summary = atomic_gradient_summary
+core.efp.stress_tensor_summary = stress_tensor_summary
 
 def process_units(molrec):
     """From any (not both None) combination of `units` and

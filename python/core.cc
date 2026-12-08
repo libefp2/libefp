@@ -15,7 +15,7 @@
 #endif
 
 #include <pybind11/pybind11.h>
-
+#include <pybind11/numpy.h>
 #include <sstream>
 #include <algorithm>
 
@@ -63,6 +63,12 @@ py::tuple _efp_get_frag_name(efp* efp, size_t frag_idx) {
 
     py::tuple rets = py::make_tuple(res, fname);
     return rets;
+}
+
+// Skip (or re-enable) the interactions between fragments i and j. The flag is symmetric.
+// Index range and efp_prepare() are checked in the Python wrapper (the C routine only asserts).
+efp_result _efp_skip_fragments(efp* efp, size_t i, size_t j, bool skip) {
+    return efp_skip_fragments(efp, i, j, skip ? 1 : 0);
 }
 
 efp_result _efp_set_frag_coordinates(efp* efp, size_t frag_idx, efp_coord_type ctype, py::list coord) {
@@ -129,6 +135,25 @@ efp_result _efp_set_point_charges(efp* efp, size_t n_ptc, py::list ptc, py::list
     return res;
 }
 
+// Satarupa
+
+py::tuple _efp_get_coordinates(efp *efp, size_t n_frag) {
+
+    enum efp_result res;
+    py::list dofs;
+    // get number of fragments to know how big the array should be
+    double* frag_dofs = NULL;
+    frag_dofs = new double[6 * n_frag];
+    double* pfrag_dofs = frag_dofs;
+
+    res = efp_get_coordinates(efp, frag_dofs);
+
+    for (size_t ic = 0; ic < 6 * n_frag; ++ic) dofs.append(frag_dofs[ic]);
+
+    py::tuple rets = py::make_tuple(res, dofs);
+    return rets;
+}
+
 py::tuple _efp_get_frag_charge(efp* efp, size_t frag_idx) {
     enum efp_result res;
     double charge = 0.0;
@@ -164,7 +189,43 @@ py::tuple _efp_get_gradient(efp* efp, size_t n_frag) {
     return rets;
 }
 
-// SKP
+// Satarupa
+
+
+py::tuple _efp_get_atomic_gradient(efp *efp, size_t n_atoms) {
+    enum efp_result res;
+    
+    // SAME AS FRAGMENT: Manual C array like fragment binding
+    double* cgrad = new double[3 * n_atoms];
+    
+    res = efp_get_atomic_gradient(efp, cgrad);
+    
+    // SAME AS FRAGMENT: Build py::list manually
+    py::list grad;
+    for (size_t ic = 0; ic < 3 * n_atoms; ++ic) {
+        grad.append(cgrad[ic]);
+    }
+    delete[] cgrad;
+    
+    py::tuple rets = py::make_tuple(res, grad);
+    return rets;
+}
+
+
+py::tuple _efp_get_stress_tensor(efp *efp) {
+
+    mat_t stress;
+    enum efp_result res;
+    
+    // Convert C array to NumPy array for Python
+    res =  efp_get_stress_tensor(efp, (double *)&stress);
+    py::array_t<double> stress_py({3, 3}, (double *)&stress);
+
+    py::tuple rets = py::make_tuple(res, stress_py);
+
+
+    return rets;
+}
 
 py::list _efp_get_pairwise_energy(efp* efp, size_t n_frag) {
     enum efp_result res;
@@ -451,20 +512,20 @@ py::tuple _efp_get_frag_atoms(efp* efp, size_t frag_idx, size_t frag_natom) {
 //    return mol_info;
 //}
 
-py::tuple _efp_get_coordinates(efp* efp, size_t n_frag) {
-    enum efp_result res;
-    py::list xyzabc;
+//py::tuple _efp_get_coordinates(efp* efp, size_t n_frag) {
+//    enum efp_result res;
+//    py::list xyzabc;
 
-    double* ccoords = NULL;
-    ccoords = new double[6 * n_frag];
-    double* pcoords = ccoords;
+//    double* ccoords = NULL;
+//    ccoords = new double[6 * n_frag];
+//    double* pcoords = ccoords;
 
-    res = efp_get_coordinates(efp, pcoords);
-    for (size_t ic = 0; ic < 6 * n_frag; ++ic) xyzabc.append(ccoords[ic]);
+//    res = efp_get_coordinates(efp, pcoords);
+//    for (size_t ic = 0; ic < 6 * n_frag; ++ic) xyzabc.append(ccoords[ic]);
 
-    py::tuple rets = py::make_tuple(res, xyzabc);
-    return rets;
-}
+//    py::tuple rets = py::make_tuple(res, xyzabc);
+//    return rets;
+//}
 
 py::tuple _efp_get_frag_xyzabc(efp* efp, size_t frag_idx) {
     enum efp_result res;
@@ -746,6 +807,9 @@ PYBIND11_MODULE(core, m) {
              "Wrapped gets values of currently set point charges")
         .def("get_point_charge_gradient", &efp_get_point_charge_gradient,
              "Gets gradient on point charges from EFP subsystem and returns them in *arg1*")
+        .def("_efp_skip_fragments", &_efp_skip_fragments,
+             "Wrapped skip (or re-enable) of all interactions between fragments *i* and *j*",
+             py::arg("i"), py::arg("j"), py::arg("skip"))
         .def("_efp_set_frag_coordinates", &_efp_set_frag_coordinates,
              "Wrapped updates position and orientation of the specified effective fragment with type",
              py::arg("frag_idx"), py::arg("ctype"), py::arg("coord"))
@@ -779,6 +843,8 @@ PYBIND11_MODULE(core, m) {
              "Wrapped gets values of polarization conjugated induced dipoles")
         .def("_efp_get_energy", &efp_get_energy, "Gets computed energy components")
         .def("_efp_get_gradient", &_efp_get_gradient, "Gets computed EFP energy gradient")
+        .def("_efp_get_atomic_gradient", &_efp_get_atomic_gradient, "Gets computed EFP energy gradient on individual atoms")
+	    .def("_efp_get_stress_tensor", &_efp_get_stress_tensor, "Gets the stress tensor and returns it in *arg0*")
         .def("_efp_get_pairwise_energy", &_efp_get_pairwise_energy, "Gets pairwise energies")
         .def("_efp_set_symmlist", &efp_set_symmlist, "Prepares information for computing symmetric crystals")
 	    .def("_efp_get_frag_count", &_efp_get_frag_count, "Gets the number of fragments in this computation")
@@ -802,7 +868,7 @@ PYBIND11_MODULE(core, m) {
 
 // clang-format off
 // .def("set_error_log", &efp_set_error_log, "Sets the error log callback function")
-// .def("skip_fragments", &efp_skip_fragments, "Skip interactions between the fragments *arg0* and *arg1* inclusive if *arg2*")
+// (skip_fragments is now wrapped above as _efp_skip_fragments)
 // .def("set_coordinates", &efp_set_coordinates, "Update positions and orientations of all fragments with types in array *arg0* and returns them in *arg1*")
 // .def("get_stress_tensor", &efp_get_stress_tensor, "Gets the stress tensor and returns it in *arg0*")
 // .def("get_ai_screen", &efp_get_ai_screen, "Gets the ab initio screening parameters on 0-indexed fragment *arg0* and returns it in *arg1*")

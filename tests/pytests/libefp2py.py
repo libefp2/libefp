@@ -102,8 +102,9 @@ def read_libefp_input(libefp_inp) :
                         frag_coord.append(float(sline[1])*a2b)
                         frag_coord.append(float(sline[2])*a2b)
             if coord_type == 'xyzabc':
-                l = lines[line_counter+1]
+                l = lines[line_counter+2]
                 sline = l.rsplit()
+                #print('check',line)
                 if len(sline) != 6:
                     print('Warning! bad xyzabc coordinate read', sline)
 
